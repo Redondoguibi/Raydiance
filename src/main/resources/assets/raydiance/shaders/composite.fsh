@@ -7,14 +7,17 @@ uniform float Saturation,Contrast,Brightness,Exposure,Gamma,Temperature,Vignette
 uniform float Bloom,Atmosphere,Shadows,Daylight,Rain,Time;
 uniform float Ssao,GodRays,Sharpen,ToneMapping;
 uniform int Fxaa,Steps;
+// 1 while this draw writes the texture it reads (no FXAA/sharpen): read only this pixel, exactly.
+uniform int InPlace;
 uniform mat4 Projection,InvProjection;
 uniform vec3 Sun;
 in vec2 texCoord;
 out vec4 fragColor;
 vec3 position(vec2 uv,float depth){vec4 p=InvProjection*vec4(uv*2.0-1.0,depth*2.0-1.0,1);return p.xyz/p.w;}
 float luma(vec3 c){return dot(c,vec3(0.299,0.587,0.114));}
+vec4 scene(vec2 uv){return InPlace!=0?texelFetch(Scene,ivec2(gl_FragCoord.xy),0):texture(Scene,uv);}
 vec3 aa(vec2 uv){
- vec3 c=texture(Scene,uv).rgb;if(Fxaa==0)return c;
+ vec3 c=scene(uv).rgb;if(Fxaa==0)return c;
  vec3 nw=texture(Scene,uv+Texel*vec2(-1,1)).rgb,ne=texture(Scene,uv+Texel).rgb;
  vec3 sw=texture(Scene,uv-Texel).rgb,se=texture(Scene,uv+Texel*vec2(1,-1)).rgb;
  float a=luma(nw),b=luma(ne),d=luma(sw),e=luma(se),m=luma(c);
@@ -76,7 +79,7 @@ vec3 sunRays(){
  return vec3(1.0,0.75,0.4)*lit/float(max(Steps,1))*proximity*GodRays*Daylight*(1.0-Rain)*0.3;
 }
 void main(){
- vec4 original=texture(Scene,texCoord);
+ vec4 original=scene(texCoord);
  bool geometryEffects=Shadows>0.0||Ssao>0.0||Atmosphere>0.0;
  float depth=1.0;vec3 p=vec3(0.0);
  if(geometryEffects){depth=texture(Depth,texCoord).r;p=position(texCoord,depth);}

@@ -45,8 +45,9 @@ Existing color/fog commands and Direct HLSL commands remain supported.
 | Tone mapping | White-normalized Reinhard-style shoulder | Works on post-process color; vanilla scene input remains LDR |
 
 Shadows/water/reflections are experimental. Terrain shadow maps use 512, 1024 or 2048 resolution (quality 0/1/2),
-up to 768 terrain draws and an 80-block caster radius. Over-budget maps are discarded in favor of screen-space
-contact shadows. There are no cascades or off-screen shadow casters. Shadows use static geometry, so waving
+up to 768 terrain draws and an 80-block caster radius. Only sections that can reach the 96-block map square are
+drawn, and the draw count is checked before any GL work: an over-budget map is skipped entirely in favor of
+screen-space contact shadows. There are no cascades or off-screen shadow casters. Shadows use static geometry, so waving
 foliage can have a slight silhouette mismatch. Reflections cannot recover off-screen/hidden/translucent objects.
 
 ## Dynamic profiles
@@ -113,7 +114,9 @@ translation are not available; Iris/OptiFine/Complementary/BSL packs are not sup
 
 Neutral settings skip post draws and free targets. The master switch disables all OpenGL effects and fog overrides.
 Grading, FXAA, SSAO, sun rays, sharpen, tone mapping, atmosphere and shadow composition share one fullscreen draw
-and one framebuffer copy. Disabled effects skip their sampling loops.
+and one framebuffer copy. Without FXAA and sharpen, every pixel reads only its own scene texel, so that draw writes
+the world target in place (`glTextureBarrier`, OpenGL 4.5 or ARB_texture_barrier) and the copy back is skipped;
+`-Draydiance.inPlaceComposite=false` restores the copy for A/B tests. Disabled effects skip their sampling loops.
 Bloom adds two half-resolution draws only when enabled. Water/reflections request one color/depth snapshot;
 wind alone adds no fullscreen work. Shadow geometry is a separate opt-in depth pass with a bounded draw budget.
 Targets resize with the window and release on world exit. The snapshot preserves the actual source depth/stencil format.
