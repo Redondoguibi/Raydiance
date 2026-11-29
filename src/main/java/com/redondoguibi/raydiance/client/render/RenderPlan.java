@@ -10,5 +10,9 @@ public final class RenderPlan {
     public static boolean opaque(boolean enabled,boolean terrainCompatible,double water,double reflections){
         return enabled&&terrainCompatible&&(water>0||reflections>0);
     }
+    /** The built-in composite may write the texture it samples only when each pixel reads just its own texel. */
+    public static boolean inPlace(boolean textureBarrier,boolean fxaa,double sharpen){
+        return textureBarrier&&!fxaa&&!(sharpen>0);
+    }
     private RenderPlan(){}
 }

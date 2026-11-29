@@ -55,6 +55,8 @@ public final class GlProgram implements AutoCloseable {
     public List<Active> activeUniforms(){return active;}
     private int at(String n){return locations.computeIfAbsent(n,k->GL20.glGetUniformLocation(id,k));}
     public boolean has(String n){return at(n)>=0;}
+    /** Cached location for per-draw setters; -1 when the program does not use the uniform. */
+    int location(String n){return at(n);}
     public boolean samples(String... names){for(String n:names)for(var a:active)if(a.name.equals(n))return true;return false;}
     public void validateScalars(Collection<String> names){
         if(names.isEmpty())return;

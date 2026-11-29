@@ -42,29 +42,55 @@ public final class GlPipeline implements ShaderPipeline {
                 sky && mc.gameRenderer.getMainCamera().getFluidInCamera() == FogType.NONE ? value("godRays") : 0,
                 value("sharpen"), value("toneMapping"));
         if (!active || failed) { releaseTargets(); return; }
+        // Without FXAA and sharpen every pixel reads only its own scene texel, so the composite can write the world
+        // target it samples (texture barrier rules) instead of drawing a copy and blitting it back.
+        boolean inPlace = RenderPlan.inPlace(IN_PLACE && textureBarrier(), PipelineManager.fxaa(), value("sharpen"));
         try (GlState state = new GlState(Math.max(1, FrameUniforms.textureUnits(composite)))) {
             if (vao == 0) vao = GL30.glGenVertexArrays();
             GL30.glBindVertexArray(vao);
             GlState.fullscreen();
             FrameUniforms.update(partialTicks);
             int world = target.getColorTextureId();
-            if (result == null || result.width != target.width || result.height != target.height) {
-                releaseTargets();
+            if (inPlace) {
+                if (result != null) { result.close(); result = null; }
+            } else if (result == null || result.width != target.width || result.height != target.height) {
+                if (result != null) result.close();
                 result = new GlTarget(target.width, target.height, false);
             }
             renderBloom(world, target.width, target.height);
-            result.bind();
+            if (inPlace) {
+                GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, target.frameBufferId);
+                GL11.glViewport(0, 0, target.width, target.height);
+            } else {
+                result.bind();
+            }
             composite.use();
+            composite.integer("InPlace", inPlace ? 1 : 0);
             FrameUniforms.bind(composite, new FrameUniforms.Pass(world, target.width, target.height, target.width, target.height, -1, null));
+            // Makes the world's color writes visible to this draw's texel fetches.
+            if (inPlace) GL45C.glTextureBarrier();
             composite.draw();
-            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, result.fbo);
-            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, target.frameBufferId);
-            GL30.glBlitFramebuffer(0, 0, result.width, result.height, 0, 0, target.width, target.height,
-                    GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
+            if (!inPlace) {
+                GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, result.fbo);
+                GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, target.frameBufferId);
+                GL30.glBlitFramebuffer(0, 0, result.width, result.height, 0, 0, target.width, target.height,
+                        GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
+            }
         }catch(Exception ex){
             failed=true;error=String.valueOf(ex.getMessage());
             Raydiance.LOGGER.error("Raydiance OpenGL pipeline disabled until reload",ex);
         }
+    }
+    /** -Draydiance.inPlaceComposite=false restores the copy and blit, for A/B measurements. */
+    private static final boolean IN_PLACE = !"false".equals(System.getProperty("raydiance.inPlaceComposite"));
+    private static Boolean textureBarrier;
+    /** glTextureBarrier: OpenGL 4.5 or ARB_texture_barrier (not on macOS' 4.1). */
+    private static boolean textureBarrier() {
+        if (textureBarrier == null) {
+            var caps = GL.getCapabilities();
+            textureBarrier = (caps.OpenGL45 || caps.GL_ARB_texture_barrier) && caps.glTextureBarrier != 0L;
+        }
+        return textureBarrier;
     }
     private void renderBloom(int input,int width,int height) throws java.io.IOException{
         if(value("bloom")<=0){if(bloomA!=null){bloomA.close();bloomB.close();bloomA=bloomB=null;}FrameUniforms.bloom(0);return;}

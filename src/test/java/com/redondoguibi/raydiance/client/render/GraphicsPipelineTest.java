@@ -28,6 +28,25 @@ class GraphicsPipelineTest {
             bloom.use();bloom.texture("Scene",0,input.color);bloom.vec2("Direction",1f/16,0);bloom.scalar("Threshold",.3f);bloom.integer("Extract",1);bloom.draw();assertEquals(GL11.GL_NO_ERROR,GL11.glGetError());GL30.glDeleteVertexArrays(vao);
         }
     }
+    @Test void inPlaceCompositeMatchesTheCopiedComposite() throws Exception{
+        Assumptions.assumeTrue(GL.getCapabilities().glTextureBarrier!=0L,"glTextureBarrier unavailable");
+        try(GlState state=new GlState();GlTarget world=new GlTarget(16,16,true);GlTarget copy=new GlTarget(16,16,false);GlProgram shader=new GlProgram(GlProgram.resource("composite.fsh"));MemoryStack stack=MemoryStack.stackPush()){
+            int vao=GL30.glGenVertexArrays();GL30.glBindVertexArray(vao);
+            // Distinct texels, so reading a neighbor or a flipped row would change the result.
+            ByteBuffer texels=stack.malloc(16*16*4);for(int y=0;y<16;y++)for(int x=0;x<16;x++)texels.put((byte)(x*16)).put((byte)(y*16)).put((byte)((x*7+y*3)*4)).put((byte)255);texels.flip();
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D,world.color);GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D,0,0,0,16,16,GL11.GL_RGBA,GL11.GL_UNSIGNED_BYTE,texels);
+            world.bind();GL11.glClearDepth(1);GL11.glDepthMask(true);GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);GlState.fullscreen();
+            shader.use();shader.vec2("Texel",1f/16,1f/16);
+            for(String name:new String[]{"Brightness","Gamma","Strength"})shader.scalar(name,1);
+            shader.scalar("Saturation",1.3f);shader.scalar("Contrast",1.1f);shader.scalar("Exposure",.1f);shader.scalar("Vignette",.4f);shader.scalar("Temperature",.2f);shader.scalar("ToneMapping",.5f);
+            copy.bind();shader.texture("Scene",0,world.color);shader.texture("Depth",1,world.depth);shader.texture("BloomTex",2,world.color);shader.integer("InPlace",0);shader.draw();
+            FloatBuffer expected=stack.mallocFloat(16*16*4);GL11.glReadPixels(0,0,16,16,GL11.GL_RGBA,GL11.GL_FLOAT,expected);
+            world.bind();shader.integer("InPlace",1);GL45C.glTextureBarrier();shader.draw();
+            FloatBuffer actual=stack.mallocFloat(16*16*4);GL11.glReadPixels(0,0,16,16,GL11.GL_RGBA,GL11.GL_FLOAT,actual);
+            for(int i=0;i<16*16*4;i++)assertEquals(expected.get(i),actual.get(i),.0021,"component "+i);
+            assertEquals(GL11.GL_NO_ERROR,GL11.glGetError());GL30.glDeleteVertexArrays(vao);
+        }
+    }
     @Test void rejectsWrongTypeForShaderSettingsBeforeBinding(){
         try(GlProgram program=new GlProgram("#version 150\nuniform vec3 PackSky;out vec4 color;void main(){color=vec4(PackSky,1);}")){
             assertThrows(IllegalArgumentException.class,()->program.validateScalars(java.util.List.of("PackSky")));
